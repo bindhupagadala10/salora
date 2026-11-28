@@ -263,7 +263,7 @@ Layer & Uniform & Drift-MMD & Drift-Sinkhorn \\
 
 \subsection{Drift magnitude dissociates from adaptation difficulty}
 \label{sec:results-d}
-Table~\ref{tab:driftvsdiff} reports mean drift (layers 1--12) for each target alongside its zero-shot accuracy. ANLI R3 is the hardest target by a clear margin (28.6\% accuracy, the lowest of all four) yet shows the \emph{lowest} Sinkhorn drift of all four targets---lower than WANLI, the easiest target by a wide margin.
+Table~\ref{tab:driftvsdiff} reports mean drift (layers 1--12) for each target alongside its zero-shot accuracy. ANLI R3 is the hardest target by a clear margin (28.6\% accuracy, the lowest of all four) yet shows the \emph{lowest} Sinkhorn drift of all four targets---lower than WANLI, the easiest target by a wide margin. Fig.~\ref{fig:driftvsdiff} plots the same relationship: under either metric, drift magnitude and zero-shot difficulty are not monotonically related across the four targets, with ANLI R3 the clearest outlier in both panels.
 
 \begin{table}[htbp]
 \caption{Mean layer-wise drift vs. zero-shot accuracy ($N{=}950$)}
@@ -281,13 +281,21 @@ ANLI R3 & 0.0975 & \textbf{0.4834} & \textbf{28.58} \\
 \end{tabular}
 \end{table}
 
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\columnwidth]{figures/drift_vs_difficulty.png}
+\caption{Mean layer-wise drift (MMD, left; Sinkhorn, right) vs. zero-shot accuracy for all four targets. ANLI R3 is the hardest target (lowest accuracy) yet shows the lowest drift under both metrics---the opposite of what a drift-tracks-difficulty hypothesis would predict.}
+\label{fig:driftvsdiff}
+\end{figure}
+
 We attribute this dissociation to how the benchmarks were constructed rather than to a failure of either metric. ANLI's difficulty is adversarially engineered: annotators were shown a live model and explicitly tasked with finding inputs that fooled it \cite{nie2020anli}, which can produce examples that are representationally unremarkable to a frozen model while still defeating its reasoning. WANLI, by contrast, is constructed via dataset-cartography-guided generation of examples matching challenging \emph{patterns} \cite{liu2022wanli}, which plausibly produces a larger surface-level shift without a correspondingly large increase in reasoning difficulty. This suggests representational drift and adaptation difficulty are related but distinct constructs, and that benchmarks whose difficulty is adversarially constructed are a meaningful stress test for any drift-based adaptation method, rather than a case to be excluded.
 
 \subsection{Parameter budget verification}
 Verification against the trained checkpoint confirmed that per-layer ranks are applied exactly as specified by the allocator (24 of 24 modules matched their assigned rank exactly), that only the intended query/value modules in the 12 encoder layers receive LoRA parameters (24 modules found, as expected), and that the LoRA-only parameter count for a representative non-uniform allocation matched the allocator's prediction of 294{,}912 exactly once the classifier head's 592{,}899 parameters are accounted for separately (Sec.~\ref{sec:allocation}). This was independently reproduced on two PEFT library versions (0.17.0 and 0.20.0), giving us confidence the 887{,}811-parameter budget-matching claim is not an artifact of one specific library version.
 
 \subsection{Multi-seed application to real LoRA training}
-Table~\ref{tab:peft} reports a 3-seed (42, 123, 2024) application of each allocation method to real LoRA training on WANLI, ANLI R1, and ANLI R2---the three of our four targets for which the full 6-method $\times$ 3-seed matrix is complete at the time of writing; ANLI R3 remains at a single seed and is not yet included here (Sec.~\ref{sec:limitations}). One configuration, Drift-MMD on ANLI R1 at seed 42, was run twice---once on a local Mac, once on Colab, as an unplanned check of this project's own reproducibility---and the two runs differed by 0.5 accuracy points (44.3\% vs.\ 43.8\%), comparable in size to several of the method-to-method differences in the table. We average the two replicate runs before computing that seed's contribution to the mean below, and flag the swing itself as a reminder that even nominally identical hardware and software can introduce noise at this scale. Across all three targets, no method shows a consistent advantage over uniform allocation once seed variance is accounted for, and the inverse-drift control performs comparably to the drift-guided methods, which is not the pattern that would support the hypothesis that drift-guided allocation helps. This is consistent with, rather than independent of, our central diagnostic finding: if the underlying drift signal were a reliable adaptation-difficulty prior (Secs.~\ref{sec:results-c} and~\ref{sec:results-d} show it is not yet established to be), we would expect drift-guided allocation to separate from its own inverse across seeds; that it does not is exactly what the measurement-level findings predict. Three seeds give more statistical power than the single-seed check this table replaces, but still too little to rule out a small real effect with confidence; ANLI R3 and the AdaLoRA baseline remain outstanding (Sec.~\ref{sec:limitations}).
+\label{sec:results-e}
+Table~\ref{tab:peft} reports a 3-seed (42, 123, 2024) application of each allocation method to real LoRA training on WANLI, ANLI R1, and ANLI R2---the three of our four targets for which the full 6-method $\times$ 3-seed matrix is complete at the time of writing; ANLI R3 remains at a single seed and is not yet included here (Sec.~\ref{sec:limitations}). One configuration, Drift-MMD on ANLI R1 at seed 42, was run twice---once on a local Mac, once on Colab, as an unplanned check of this project's own reproducibility---and the two runs differed by 0.5 accuracy points (44.3\% vs.\ 43.8\%), comparable in size to several of the method-to-method differences in the table. We average the two replicate runs before computing that seed's contribution to the mean below, and flag the swing itself as a reminder that even nominally identical hardware and software can introduce noise at this scale. Across all three targets, no method shows a consistent advantage over uniform allocation once seed variance is accounted for, and the inverse-drift control performs comparably to the drift-guided methods, which is not the pattern that would support the hypothesis that drift-guided allocation helps. This is consistent with, rather than independent of, our central diagnostic finding: if the underlying drift signal were a reliable adaptation-difficulty prior (Secs.~\ref{sec:results-c} and~\ref{sec:results-d} show it is not yet established to be), we would expect drift-guided allocation to separate from its own inverse across seeds; that it does not is exactly what the measurement-level findings predict. Three seeds give more statistical power than the single-seed check this table replaces, but still too little to rule out a small real effect with confidence; ANLI R3 and the AdaLoRA baseline remain outstanding (Sec.~\ref{sec:limitations}). Fig.~\ref{fig:peft-comparison} shows these same results graphically. In both drift-guided methods, Drift-MMD and Drift-Sinkhorn, the $\pm$1-std range overlaps the uniform baseline in all three targets. The only ranges that do \emph{not} overlap uniform belong to the inverse-drift controls---Inverse-Sinkhorn sits above uniform on WANLI, while Inverse-MMD and Inverse-Sinkhorn both sit below it on ANLI R2---and the direction is inconsistent across targets rather than a consistent penalty for inverting the drift signal. If drift-guided allocation were the reliable signal the underlying hypothesis requires, we would expect the opposite pattern: Drift-MMD/Drift-Sinkhorn separating from uniform, not their inverse controls.
 
 \begin{table}[htbp]
 \caption{3-seed (42, 123, 2024) LoRA comparison on WANLI, ANLI R1, and ANLI R2; mean $\pm$ std across seeds, 887{,}811 trainable parameters per method. ANLI R3 and AdaLoRA remain outstanding (Sec.~\ref{sec:limitations}).}
@@ -323,6 +331,13 @@ Target & Method & Accuracy (\%) & Macro F1 (\%) \\
 \bottomrule
 \end{tabular}
 \end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\columnwidth]{figures/peft_comparison.png}
+\caption{3-seed LoRA accuracy (mean $\pm$ std) by allocation method, one panel per target. The dashed line marks the uniform baseline in each panel. Drift-MMD and Drift-Sinkhorn always overlap it; where a method's range does not overlap uniform, it is an inverse-drift control, and the direction differs by target (Sec.~\ref{sec:results-e}).}
+\label{fig:peft-comparison}
+\end{figure}
 
 \section{Discussion}
 
