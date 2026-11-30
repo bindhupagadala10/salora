@@ -146,6 +146,7 @@ Table~\ref{tab:zeroshot} confirms substantial degradation moving from the source
 \caption{Zero-shot accuracy of the frozen source model}
 \label{tab:zeroshot}
 \centering
+\footnotesize
 \begin{tabular}{lcc}
 \toprule
 Dataset & Accuracy (\%) & Macro F1 (\%) \\
@@ -179,6 +180,7 @@ Table~\ref{tab:correlation} reports the Spearman correlation between the two met
 \caption{MMD--Sinkhorn Spearman correlation (layer-wise, $N{=}950$): before pooling correction, after pooling correction (raw MMD), and after pooling correction with MMD recomputed on L2-normalized representations}
 \label{tab:correlation}
 \centering
+\footnotesize
 \begin{tabular}{lccc}
 \toprule
 Target & Pre-fix & Post-fix (raw) & Post-fix (norm.) \\
@@ -202,6 +204,7 @@ This disagreement is not just a statistical abstraction: it produces concretely 
 \caption{Per-layer LoRA rank allocation for ANLI R1 ($R_{\mathrm{total}}{=}96$ throughout)}
 \label{tab:allocation}
 \centering
+\footnotesize
 \begin{tabular}{cccc}
 \toprule
 Layer & Uniform & Drift-MMD & Drift-Sinkhorn \\
@@ -230,6 +233,7 @@ Table~\ref{tab:driftvsdiff} reports mean drift (layers 1--12) for each target al
 \caption{Mean layer-wise drift vs. zero-shot accuracy ($N{=}950$)}
 \label{tab:driftvsdiff}
 \centering
+\footnotesize
 \begin{tabular}{lccc}
 \toprule
 Target & Mean MMD & Mean Sinkhorn & Accuracy (\%) \\
@@ -262,6 +266,7 @@ Table~\ref{tab:peft} reports a 3-seed (42, 123, 2024) application of each alloca
 \caption{3-seed (42, 123, 2024) LoRA comparison on WANLI, ANLI R1, and ANLI R2; mean $\pm$ std across seeds, 887{,}811 trainable parameters per method. ANLI R3 and AdaLoRA remain outstanding (Sec.~\ref{sec:conclusion}).}
 \label{tab:peft}
 \centering
+\footnotesize
 \begin{tabular}{llcc}
 \toprule
 Target & Method & Accuracy (\%) & Macro F1 (\%) \\
