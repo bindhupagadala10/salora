@@ -78,14 +78,24 @@
   year      = {2023}
 }
 
-% [VERIFY CITATION] Journal corrected Neurocomputing -> Neural Networks
-% (DOI 10.1016/j.neunet.2025.108095). Volume/page numbers not confirmed via
-% search; please fill in from the publisher record before submission.
+% 2026-12-01 audit: volume, article number, and publication year confirmed
+% directly against Crossref's structured metadata for this DOI
+% (https://api.crossref.org/works/10.1016/j.neunet.2025.108095), the DOI
+% registration agency's own record, not a publisher-page guess. Crossref
+% gives published/published-print/issued all as 2026-02 (no issue number
+% is registered), despite the "2025" in the DOI string itself, which is
+% Elsevier's internal naming convention (often tied to acceptance year),
+% not the actual publication year. Year corrected 2025 -> 2026
+% accordingly; volume 194 and article number 108095 (no traditional page
+% range -- this journal numbers articles, not pages) added. Author list
+% was already correct (verified against the same Crossref record).
 @article{gu2025lalora,
   title   = {La-LoRA: Parameter-efficient fine-tuning with layer-wise adaptive low-rank adaptation},
   author  = {Gu, Jiancheng and Yuan, Jiabin and Cai, Jiyuan and Zhou, Xianfa and Fan, Lili},
   journal = {Neural Networks},
-  year    = {2025}
+  volume  = {194},
+  pages   = {108095},
+  year    = {2026}
 }
 
 % 2026-12-01 audit: co-author names confirmed directly against the
