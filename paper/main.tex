@@ -2,8 +2,6 @@
 \IEEEoverridecommandlockouts
 \usepackage{cite}
 \usepackage{amsmath,amssymb,amsfonts}
-\usepackage{algorithm}
-\usepackage{algorithmic}
 \usepackage{graphicx}
 \usepackage{textcomp}
 \usepackage{xcolor}
@@ -45,7 +43,7 @@ parameter-efficient fine-tuning, low-rank adaptation, domain adaptation, distrib
 
 \section{Introduction}
 
-Low-Rank Adaptation (LoRA) \cite{hu2021lora} freezes pretrained weights and injects a low-rank update at a single, fixed rank applied uniformly across every targeted layer. This uniformity is a simplifying assumption: different transformer layers plausibly need different adaptation capacity, and a growing body of \emph{adaptive-rank} LoRA variants addresses this (Sec.~\ref{sec:related}) by computing a per-layer rank \emph{during} fine-tuning (gradient-based importance, Fisher information, or singular-value pruning). We refer to this entire family, AdaLoRA \cite{zhang2023adalora} and its successors alike, as \emph{in-training} rank allocation: a distinct paradigm from the one this paper investigates, since by construction it cannot inform a rank decision before training begins. This raises a narrower question: can a signal computed \emph{before} any target-domain training begins, purely from how a target domain's unlabeled data looks to the frozen source model's existing representations, usefully inform where to allocate LoRA rank? We refer to such a signal as \emph{ante-hoc}, since it requires no gradient computation, no labels, and no training on the target domain at all.
+Low-Rank Adaptation (LoRA) \cite{hu2021lora} freezes pretrained weights and injects a low-rank update at a single, fixed rank applied uniformly across every targeted layer, a simplifying assumption since different transformer layers plausibly need different adaptation capacity; a growing body of \emph{adaptive-rank} LoRA variants (Sec.~\ref{sec:related}) addresses this by computing a per-layer rank \emph{during} fine-tuning (gradient-based importance, Fisher information, or singular-value pruning). We refer to this entire family, AdaLoRA \cite{zhang2023adalora} and its successors alike, as \emph{in-training} rank allocation: a distinct paradigm from the one this paper investigates, since by construction it cannot inform a rank decision before training begins. This raises a narrower question: can a signal computed \emph{before} any target-domain training begins, purely from how a target domain's unlabeled data looks to the frozen source model's existing representations, usefully inform where to allocate LoRA rank? We call such a signal \emph{ante-hoc}, since it needs no gradient computation, no labels, and no training on the target domain at all.
 
 We operationalize this question using two established measures of distributional difference, Maximum Mean Discrepancy (MMD) and Sinkhorn (entropic-regularized Wasserstein) distance, computed layer-by-layer between a frozen RoBERTa-base model's representations of its source domain (MNLI \cite{williams2018mnli}) and three target domains known to cause substantial zero-shot degradation: WANLI \cite{liu2022wanli} and ANLI rounds 1--3 \cite{nie2020anli}. We use the resulting per-layer drift profile to allocate a fixed LoRA rank budget across layers, and compare this to uniform allocation and to randomized/inverted-drift control allocations under an identical, programmatically-verified total trainable-parameter budget, confined to the ante-hoc paradigm and its training-free controls; a head-to-head comparison against the in-training paradigm is left to future work (Sec.~\ref{sec:conclusion}).
 
@@ -104,25 +102,7 @@ Both metrics are computed and reported entirely separately for every layer, targ
 
 \subsection{Rank allocation algorithm}
 \label{sec:allocation}
-Given a drift profile $D_1,\ldots,D_{12}$ over the 12 encoder layers (embedding layer excluded, since no LoRA module exists there), we compute normalized weights $w_\ell = D_\ell / \sum_j D_j$ and raw ranks $\mathrm{raw}_\ell = R_{\mathrm{total}} \cdot w_\ell$, where $R_{\mathrm{total}}=96$ (matching a uniform baseline of rank 8 across 12 layers). Raw ranks are converted to integers via largest-remainder (Hamilton) apportionment, Algorithm~\ref{alg:hamilton}, then clamped to $[r_{\min}, r_{\max}] = [1, 16]$; any shortfall or surplus introduced by clamping is redistributed one unit at a time to the layer(s) furthest from their clamp bound, until $\sum_\ell r_\ell = R_{\mathrm{total}}$ exactly. LoRA $\alpha=16$ is held constant across every layer and method, so that rank is the only variable manipulated between methods.
-
-\begin{algorithm}[htbp]
-\caption{Hamilton (largest-remainder) rank apportionment}
-\label{alg:hamilton}
-\begin{algorithmic}[1]
-\REQUIRE drift profile $D_1,\ldots,D_{12}$, budget $R_{\mathrm{total}}$
-\STATE $w_\ell \gets D_\ell / \sum_j D_j$ for each $\ell$
-\STATE $\mathrm{raw}_\ell \gets R_{\mathrm{total}} \cdot w_\ell$
-\STATE $r_\ell \gets \lfloor \mathrm{raw}_\ell \rfloor$ for each $\ell$
-\STATE $\mathrm{rem}_\ell \gets \mathrm{raw}_\ell - r_\ell$ \COMMENT{fractional remainder}
-\STATE $k \gets R_{\mathrm{total}} - \sum_\ell r_\ell$
-\STATE Sort layers by $\mathrm{rem}_\ell$ descending, ties broken by layer index
-\FOR{each of the top $k$ layers in sorted order}
-  \STATE $r_\ell \gets r_\ell + 1$
-\ENDFOR
-\RETURN $r_1,\ldots,r_{12}$ \COMMENT{$\sum_\ell r_\ell = R_{\mathrm{total}}$ exactly}
-\end{algorithmic}
-\end{algorithm}
+Given a drift profile $D_1,\ldots,D_{12}$ over the 12 encoder layers (embedding layer excluded, since no LoRA module exists there), we compute normalized weights $w_\ell = D_\ell / \sum_j D_j$ and raw ranks $\mathrm{raw}_\ell = R_{\mathrm{total}} \cdot w_\ell$, where $R_{\mathrm{total}}=96$ (matching a uniform baseline of rank 8 across 12 layers). Raw ranks are converted to integers via largest-remainder (Hamilton) apportionment: each layer takes $\lfloor \mathrm{raw}_\ell \rfloor$, and the $k = R_{\mathrm{total}} - \sum_\ell \lfloor \mathrm{raw}_\ell \rfloor$ layers with the largest fractional remainder (ties broken by layer index) each receive one more unit, so $\sum_\ell r_\ell = R_{\mathrm{total}}$ exactly. Ranks are then clamped to $[r_{\min}, r_{\max}] = [1, 16]$; any shortfall or surplus introduced by clamping is redistributed one unit at a time to the layer(s) furthest from their clamp bound, restoring the exact total. LoRA $\alpha=16$ is held constant across every layer and method, so that rank is the only variable manipulated between methods.
 
 This procedure is applied identically, with only $D_\ell$ differing, for: \textbf{Drift-MMD} and \textbf{Drift-Sinkhorn} (the two drift profiles), \textbf{Random} (a uniform-random partition of $R_{\mathrm{total}}$ with a fixed, logged allocation seed, independent of the training seed), and \textbf{Inverse-drift} ($D'_\ell = 1/(D_\ell+\epsilon)$, $\epsilon=10^{-8}$), so that any difference in downstream results is attributable to the allocation signal, not to the rounding/apportionment logic.
 
@@ -134,7 +114,7 @@ This exact, bit-for-bit equality is not achievable for AdaLoRA \cite{zhang2023ad
 
 \section{Experimental Setup}
 
-All training uses the identical configuration as the uniform-LoRA baseline: learning rate $2\times10^{-4}$, 3 epochs, batch size 16, target modules \{query, value\}, LoRA dropout 0.1, bias disabled. Seed 42 alone is used for the illustrative single-run results in this section (the per-layer allocation example in Table~\ref{tab:allocation} and the budget-verification checks below); the main comparative evaluation in Sec.~\ref{sec:results-e} instead uses all three seeds (42, 123, 2024) reported in Table~\ref{tab:peft}. Drift profiles were computed at four sample sizes ($N \in \{250, 500, 750, 950\}$) to assess stability. The PEFT rank-allocation mechanism (Sec.~\ref{sec:allocation}) was verified against the real trained checkpoint before any training run, confirming per-layer ranks are applied exactly as specified via PEFT's \texttt{rank\_pattern} argument, that only the intended 24 modules (12 layers $\times$ \{query, value\}) receive LoRA parameters, and the parameter-budget accounting above.
+All training uses the identical configuration as the uniform-LoRA baseline: learning rate $2\times10^{-4}$, 3 epochs, batch size 16, target modules \{query, value\}, LoRA dropout 0.1, bias disabled. Seed 42 alone is used for the illustrative single-run results in this section (Table~\ref{tab:allocation} and the budget checks below); Sec.~\ref{sec:results-e}'s comparative evaluation instead uses all three seeds (42, 123, 2024; Table~\ref{tab:peft}). Drift profiles were computed at $N \in \{250, 500, 750, 950\}$ to assess stability, and the rank-allocation mechanism (Sec.~\ref{sec:allocation}) was verified against the real trained checkpoint before any training run: per-layer ranks exactly as specified, only the intended 24 modules receiving LoRA parameters, and the parameter-budget accounting above.
 
 \section{Results}
 \label{sec:results}
@@ -146,7 +126,6 @@ Table~\ref{tab:zeroshot} confirms substantial degradation moving from the source
 \caption{Zero-shot accuracy of the frozen source model}
 \label{tab:zeroshot}
 \centering
-\footnotesize
 \begin{tabular}{lcc}
 \toprule
 Dataset & Accuracy (\%) & Macro F1 (\%) \\
@@ -180,7 +159,6 @@ Table~\ref{tab:correlation} reports the Spearman correlation between the two met
 \caption{MMD--Sinkhorn Spearman correlation (layer-wise, $N{=}950$): before pooling correction, after pooling correction (raw MMD), and after pooling correction with MMD recomputed on L2-normalized representations}
 \label{tab:correlation}
 \centering
-\footnotesize
 \begin{tabular}{lccc}
 \toprule
 Target & Pre-fix & Post-fix (raw) & Post-fix (norm.) \\
@@ -204,7 +182,6 @@ This disagreement is not just a statistical abstraction: it produces concretely 
 \caption{Per-layer LoRA rank allocation for ANLI R1 ($R_{\mathrm{total}}{=}96$ throughout)}
 \label{tab:allocation}
 \centering
-\footnotesize
 \begin{tabular}{cccc}
 \toprule
 Layer & Uniform & Drift-MMD & Drift-Sinkhorn \\
@@ -233,7 +210,6 @@ Table~\ref{tab:driftvsdiff} reports mean drift (layers 1--12) for each target al
 \caption{Mean layer-wise drift vs. zero-shot accuracy ($N{=}950$)}
 \label{tab:driftvsdiff}
 \centering
-\footnotesize
 \begin{tabular}{lccc}
 \toprule
 Target & Mean MMD & Mean Sinkhorn & Accuracy (\%) \\
@@ -266,7 +242,6 @@ Table~\ref{tab:peft} reports a 3-seed (42, 123, 2024) application of each alloca
 \caption{3-seed (42, 123, 2024) LoRA comparison on WANLI, ANLI R1, and ANLI R2; mean $\pm$ std across seeds, 887{,}811 trainable parameters per method. ANLI R3 and AdaLoRA remain outstanding (Sec.~\ref{sec:conclusion}).}
 \label{tab:peft}
 \centering
-\footnotesize
 \begin{tabular}{llcc}
 \toprule
 Target & Method & Accuracy (\%) & Macro F1 (\%) \\
@@ -308,16 +283,16 @@ Target & Method & Accuracy (\%) & Macro F1 (\%) \\
 \section{Discussion}
 \label{sec:discussion}
 
-The two findings in Secs.~\ref{sec:results-c} and~\ref{sec:results-d} together argue for treating ``measuring domain shift'' as a nontrivial methodological question rather than a solved preliminary step. If a researcher had chosen only MMD, or only Sinkhorn, as the ``drift'' signal for ANLI R2 before and after our pooling fix, they would have reported a significant finding that later disappeared, not because the underlying phenomenon changed but because a representation-extraction detail changed. Similarly, a researcher assuming drift magnitude tracks adaptation difficulty would be misled specifically on ANLI R3, in a way explainable by the benchmark's adversarial construction rather than by any flaw in the metrics themselves. The comparative evaluation in Sec.~\ref{sec:results-e} reinforces the same point from a different angle: across the three targets where we have 3-seed data, naive ante-hoc drift priors do not reliably beat simple uniform allocation, and neither drift metric can be assumed, on this evidence, to track reasoning difficulty the way Sec.~\ref{sec:results-d} shows it does not for ANLI R3. We take both findings together as motivation for validating drift metrics against a measured ground truth, for instance using a dataset's internal, labeled sub-domains, such as MNLI's five annotated genres (fiction, government, slate, telephone, travel), to obtain a directly measured transfer-difficulty ground truth against which MMD, Sinkhorn, CKA, and a classifier-based $\mathcal{H}$-divergence \cite{bendavid2010theory} could all be checked on equal footing, before trusting any of them for practical deployment on benchmarks, like ANLI and WANLI, where the true magnitude of shift is not independently known. We have not yet conducted this controlled validation; we consider it the most important next step (Sec.~\ref{sec:conclusion}).
+The findings in Secs.~\ref{sec:results-c} and~\ref{sec:results-d} together treat ``measuring domain shift'' as a nontrivial methodological question, not a solved preliminary step: a researcher using only MMD or only Sinkhorn for ANLI R2 would have reported a significant finding that later disappeared due to a representation-extraction detail, not a change in the underlying phenomenon, and one assuming drift tracks difficulty would be misled on ANLI R3, explainable by the benchmark's adversarial construction rather than metric failure. The comparative evaluation in Sec.~\ref{sec:results-e} reinforces this: naive ante-hoc drift priors do not reliably beat uniform allocation across the three targets with 3-seed data, and neither metric can be assumed to track reasoning difficulty. We take this as motivation for validating drift metrics against a measured ground truth, for instance MNLI's five annotated genres (fiction, government, slate, telephone, travel), against which MMD, Sinkhorn, CKA, and a classifier-based $\mathcal{H}$-divergence \cite{bendavid2010theory} could all be checked on equal footing before trusting any of them for practical deployment on benchmarks like ANLI/WANLI, where the true magnitude of shift is not independently known. We have not yet conducted this validation; we consider it the most important next step (Sec.~\ref{sec:conclusion}).
 
 \section{Conclusion}
 \label{sec:conclusion}
 
-This paper presents a comparative study, not a new state-of-the-art method: we systematically evaluate six rank-allocation strategies for LoRA, two ante-hoc drift-guided methods against uniform, random, and inverse-drift baselines, using a rigorous, reproducible methodology for measuring layer-wise representation drift and a verified, parameter-budget-matched training pipeline, conducted entirely on free-tier compute (local workstation and Google Colaboratory). Our central empirical findings are about the measurement itself: MMD and Sinkhorn, two established distributional-distance metrics, disagree with each other in a domain-dependent way that is sensitive to representation-pooling methodology, and drift magnitude does not reliably track adaptation difficulty, particularly for adversarially-constructed benchmarks. A 3-seed comparison of all six strategies on real LoRA training, across three of our four target domains (WANLI, ANLI R1, ANLI R2), shows no detectable advantage for drift-guided allocation over uniform allocation or its own inverse-drift control, consistent with, and reinforcing, the measurement-level finding rather than an independent result we claim stronger support for. We do \emph{not} claim that drift-guided LoRA allocation helps or hurts downstream fine-tuning, only that the underlying drift signal disagrees with itself across metrics and does not track adaptation difficulty, on the evidence gathered here.
+This paper presents a comparative study, not a new state-of-the-art method: we systematically evaluate six rank-allocation strategies for LoRA, two ante-hoc drift-guided methods against uniform, random, and inverse-drift baselines, using a verified, parameter-budget-matched training pipeline, conducted entirely on free-tier compute (local workstation and Google Colaboratory). Our central findings are about the measurement itself: MMD and Sinkhorn disagree with each other in a domain-dependent, pooling-sensitive way, and drift magnitude does not reliably track adaptation difficulty, particularly for adversarially-constructed benchmarks. A 3-seed comparison of all six strategies on real LoRA training, across WANLI, ANLI R1, and ANLI R2, shows no detectable advantage for drift-guided allocation over uniform allocation or its own inverse-drift control, reinforcing rather than independently supporting the measurement-level finding. We do \emph{not} claim that drift-guided allocation helps or hurts fine-tuning, only that the underlying signal disagrees with itself across metrics and does not track adaptation difficulty.
 
-The fourth target, ANLI R3, remains at a single seed (one of 18 method-by-seed combinations logged at the time of writing): extending it to the same 3-seed treatment would have required substantially more free-tier GPU time than this project's compute budget made available within its schedule, so we report ANLI R3 here as a disclosed, single-seed data point rather than hold back the comparison the other three targets already support. We also note that WANLI and ANLI are stylistic and adversarially-constructed shifts within a single general NLI task, not shifts across semantically distinct domains (e.g., legal, biomedical, financial); we describe this work as addressing \emph{distribution shift} adaptation rather than \emph{domain} adaptation in the cross-topic sense.
+ANLI R3 remains at a single seed (one of 18 method-by-seed combinations logged at the time of writing): the same 3-seed treatment would have needed more free-tier GPU time than this project's schedule allowed, so we report it as a disclosed, single-seed point rather than hold back the comparison the other three targets support. WANLI and ANLI are also stylistic and adversarially-constructed shifts within one general NLI task, not across semantically distinct domains (e.g., legal, biomedical, financial), so we describe this as \emph{distribution shift} adaptation, not \emph{domain} adaptation in the cross-topic sense.
 
-We argue that establishing \emph{which} drift metric, if any, can be trusted, ideally via the controlled, genre-level validation protocol outlined in Sec.~\ref{sec:discussion}, should precede, and is a prerequisite for, any claim that drift-guided allocation improves parameter-efficient adaptation in practice. This includes any future comparison against the distinct, in-training paradigm (AdaLoRA and its successors) that this paper deliberately scopes outside its own comparison: we have already worked out the parameter-budget accounting such a comparison would require (Sec.~\ref{sec:budget-verification}), but executing the full 4-target, 3-seed AdaLoRA comparison remains future work, alongside a causal, rather than correlational, test of single-layer rank capacity, which would further sharpen this diagnostic picture but is not required to support the claims we actually make.
+We argue that establishing \emph{which} drift metric, if any, can be trusted, ideally via the genre-level validation protocol in Sec.~\ref{sec:discussion}, should precede any claim that drift-guided allocation improves parameter-efficient adaptation in practice, including any future comparison against the in-training paradigm (AdaLoRA and its successors) this paper scopes outside its own comparison: we have worked out the parameter-budget accounting such a comparison would need (Sec.~\ref{sec:budget-verification}), but the full 4-target, 3-seed AdaLoRA comparison, and a causal test of single-layer rank capacity, remain future work.
 
 \bibliographystyle{IEEEtran}
 \bibliography{references}
