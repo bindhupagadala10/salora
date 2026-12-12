@@ -1,0 +1,303 @@
+\documentclass{ijssic}
+\usepackage{amsfonts}
+\usepackage{booktabs}
+\usepackage{multirow}
+
+% --- Administrative fields: left blank intentionally; see the
+% accompanying note to the author. Do not fill in a DOI or dates
+% without confirmation -- the journal/editorial office assigns these.
+% \renewcommand{\paperdoi}{}
+\renewcommand{\footerauthors}{Pagadala and Devadas}
+
+\title{Ante-Hoc Representation Drift for Layer-Wise LoRA Rank Allocation: A Comparative Study}
+
+\author{
+    Bindhu Pagadala$^1$, Raghavendra M Devadas$^2$ \\
+    \small $^1$ School of Computer Engineering, Manipal Institute of Technology, Bengaluru, India \\
+    \small $^2$ Assistant Professor -- Senior Scale, School of Computer Engineering, Manipal Institute of Technology, Bengaluru, India \\
+    \small Email: bindhupagadala10@gmail.com, raghavendra.devadas@manipal.edu \\
+    \small *Corresponding Author: [TO BE CONFIRMED], [phone number to be confirmed]
+}
+
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Parameter-efficient fine-tuning (PEFT) methods such as Low-Rank Adaptation (LoRA) typically allocate capacity uniformly or adapt it \emph{during} training from gradient- or weight-derived signals, an established \emph{in-training} paradigm. We instead study a distinct, pre-training paradigm: whether \emph{ante-hoc} representation drift, measured before target-domain training from a frozen source model's representations, is a trustworthy prior for layer-wise rank allocation. Using RoBERTa-base trained on the Multi-Genre Natural Language Inference corpus (MNLI) and evaluated under distribution shift on the Worker-and-AI Natural Language Inference dataset (WANLI) and Adversarial Natural Language Inference (ANLI, rounds 1--3), we measure layer-wise drift with two established metrics, Maximum Mean Discrepancy (MMD) and Sinkhorn distance. Each metric is independently stable across sample sizes, but the two are highly sensitive to preprocessing: after correcting pooling and normalization, no target shows a significant MMD-Sinkhorn correlation at $p<0.05$, though the two still yield descriptively different rank allocations. Drift magnitude also dissociates from zero-shot difficulty: ANLI R3 is the hardest target by accuracy yet shows the lowest Sinkhorn drift of all four domains and lower MMD than ANLI R1/R2 (WANLI's MMD is lowest overall). In a programmatically verified, budget-matched comparison of six rank-allocation strategies (two drift-guided methods, uniform allocation, random allocation, and two inverse-drift controls) across three target domains and three seeds, neither drift-guided strategy consistently outperformed uniform LoRA across the tested settings; the reported mean $\pm$ standard-deviation ranges are descriptive summaries of three seeds, not inferential confidence intervals. We present this as a comparative study of ante-hoc drift metrics against established and control baselines: drift-guided allocation is not yet a reliable planning signal and should not be trusted without independent validation against ground-truth difficulty, for which we outline a protocol.
+\end{abstract}
+
+\keywords{parameter-efficient fine-tuning, low-rank adaptation, distribution shift, maximum mean discrepancy, optimal transport}
+
+\section{Introduction}
+
+Low-Rank Adaptation (LoRA) \cite{hu2021lora} freezes pretrained weights and injects a low-rank update at a single, fixed rank applied uniformly across every targeted layer, a simplifying assumption since different transformer layers plausibly need different adaptation capacity; a growing body of \emph{adaptive-rank} LoRA variants (Sec.~\ref{sec:related}) addresses this by computing a per-layer rank \emph{during} fine-tuning (gradient-based importance, Fisher information, or singular-value pruning). We call this entire family, AdaLoRA \cite{zhang2023adalora} and its successors, \emph{in-training} rank allocation: a distinct paradigm from the one this paper investigates, since by construction it cannot inform a rank decision before training begins. This raises a narrower question: can a signal computed \emph{before} any target-domain training, purely from how its unlabeled data looks to the frozen source model's existing representations, usefully inform where to allocate LoRA rank? We call such a signal \emph{ante-hoc}, since it needs no gradient computation, no labels, and no target-domain training at all.
+
+We operationalize this question using two established measures of distributional difference, Maximum Mean Discrepancy (MMD) and Sinkhorn (entropic-regularized Wasserstein) distance, computed layer-by-layer between a frozen RoBERTa-base model's representations of its source domain (the Multi-Genre Natural Language Inference corpus, MNLI \cite{williams2018mnli}) and four target domains known to cause substantial zero-shot degradation: the Worker-and-AI Natural Language Inference dataset (WANLI \cite{liu2022wanli}) and Adversarial Natural Language Inference, rounds 1--3 (ANLI \cite{nie2020anli}). This drift profile sets a fixed LoRA rank budget across layers, compared against uniform allocation and randomized/inverted-drift controls under an identical, verified parameter budget; the comparison is confined to the ante-hoc paradigm and its training-free controls, and a head-to-head test against the in-training paradigm is left to future work (Sec.~\ref{sec:conclusion}).
+
+We present this work as a comparative study, not a new state-of-the-art method, evaluating six rank-allocation strategies under an identical, verified parameter budget. Our contributions are:
+
+\begin{enumerate}
+\item A reproducible, verified methodology for measuring ante-hoc layer-wise representation drift and allocating LoRA rank from it under a programmatically-matched parameter budget.
+\item Two empirical findings characterizing the measurement itself: MMD and Sinkhorn are highly preprocessing-sensitive, showing no significant correlation once corrected though still yielding descriptively different rank allocations; and drift magnitude does not track zero-shot difficulty.
+\item A systematic, multi-seed comparative evaluation of six rank-allocation strategies on real LoRA training, showing that neither drift-guided strategy consistently outperformed uniform LoRA across the tested settings.
+\end{enumerate}
+
+\section{Related Work}
+\label{sec:related}
+
+\subsection{Low-rank and adaptive-rank PEFT}
+LoRA \cite{hu2021lora} freezes pretrained weights and learns a low-rank additive update at a single rank applied uniformly across targeted layers. AdaLoRA \cite{zhang2023adalora} was, to our knowledge, the first to allocate rank non-uniformly, parameterizing updates via SVD and pruning singular values by an importance score computed during training. Subsequent methods extend this idea with different in-training signals, including dynamic contribution-driven budgets (La-LoRA \cite{gu2025lalora}), diagonal Fisher-information (LAARA \cite{tripathi2026laara}), elastic pruning/expansion (ElaLoRA \cite{chang2025elalora}), Bayesian per-layer importance (BaRA \cite{duan2026bara}), and the frozen weights' stable rank as a static prior (SR-LoRA \cite{zhang2025srlora}). In every case, the allocation signal is computed during fine-tuning or derived from the model's weights alone, independent of the target domain's distribution: none allocate rank from a pre-computed source-target difference measurement, the signal this work investigates.
+
+\subsection{Distributional distance metrics for domain shift}
+MMD and the Wasserstein/optimal-transport distance are established tools for quantifying and minimizing domain divergence \cite{shen2017wasserstein,su2019wasserstein}, typically as an adversarial training objective rather than a diagnostic measurement taken before training. Wang et al.\ \cite{wang2020rethinkmmd} caution that standard MMD-based domain adaptation can be insensitive to certain real distributional shifts, consistent with our own finding of MMD/Sinkhorn preprocessing sensitivity. Centered Kernel Alignment (CKA) \cite{kornblith2019cka} compares representation \emph{spaces} on the \emph{same} input data, not the same layer across \emph{different} data; its invariance to rotation and scaling may under-report the shift we target, so we use it only as a validation candidate (Sec.~\ref{sec:discussion}), not a primary signal. A complementary alternative is the classifier-induced $\mathcal{H}$-divergence \cite{bendavid2010theory}, estimable via a domain classifier; we leave it to future work, as we do \emph{transferability estimation} (e.g., LogME, H-score), which scores how well fine-tuning will transfer, using target labels and one global per-task score rather than our per-layer, label-free decomposition.
+
+\section{Methodology}
+
+\subsection{Source model and datasets}
+We use RoBERTa-base fine-tuned on the MNLI \cite{williams2018mnli} training set (392{,}702 examples; 3 epochs, learning rate $2\times10^{-5}$, batch size 16, AdamW, weight decay 0.01, warmup ratio 0.10) as the frozen source model, evaluated zero-shot on the MNLI matched (9{,}815 examples) and mismatched (9{,}832 examples) validation sets. We evaluate distribution shift against four target domains, each on its full test/validation split: WANLI \cite{liu2022wanli} (5{,}000 examples) and ANLI rounds 1--3 \cite{nie2020anli} (1{,}000, 1{,}000, and 1{,}200 examples respectively), both adversarially- or cartography-constructed NLI benchmarks causing substantial zero-shot degradation (construction detailed in Sec.~\ref{sec:results-d}). All four receive the drift analysis (Secs.~\ref{sec:results-b}--\ref{sec:results-d}); the multi-seed LoRA comparison (Sec.~\ref{sec:results-e}) covers only three, WANLI and ANLI R1/R2, with ANLI R3 held at a single seed (Sec.~\ref{sec:conclusion}).
+
+\textit{Data-split disclosure.} For WANLI, the ante-hoc drift profile is estimated from its \emph{training} split, while LoRA training and evaluation use WANLI's separate, disjoint train/test split pair; the unlabeled evaluation inputs therefore play no role in the drift measurement or the resulting rank allocation for this target. For ANLI (R1--R3), by contrast, the drift profile is estimated from the same \texttt{dev\_r\{1,2,3\}} split that LoRA training later uses, under the variable name \texttt{test}, both to select the best checkpoint by per-epoch accuracy (Sec.~\ref{sec:results-e}) and to report final accuracy: the unlabeled evaluation inputs for ANLI therefore do inform the rank allocation, since the drift metrics (Sec.~\ref{sec:drift-metrics}) use only the inputs, never the labels, of that split. We verified this directly against the project's data-loading code (\texttt{sample\_validation\_sets.py} for the drift-analysis samples, \texttt{train\_salora.py} for the LoRA train/eval split and the checkpoint-selection logic) rather than inferring it from dataset sizes. This is a genuine limitation specific to the ANLI comparisons: the checkpoint-selection split and the reported-accuracy split are also identical (not a separate held-out validation set), which can optimistically bias all ANLI accuracy figures by an unknown, likely small amount common to every method and seed alike. A follow-up study should estimate ANLI drift from the training split instead, and carve out a validation split distinct from the final test split for checkpoint selection.
+
+\subsection{Representation extraction}
+\label{sec:methodology-reps}
+For a source sample $X$ (drawn from MNLI) and a target sample $Y$, we extract hidden states $h_\ell(x) \in \mathbb{R}^{768}$ at every layer $\ell \in \{0,\ldots,12\}$ (embedding layer plus 12 encoder layers) of the frozen source model, using attention-mask-weighted mean pooling:
+\begin{equation}
+\bar h_\ell(x) = \frac{\sum_{t=1}^{T} m_t \, h_{\ell,t}(x)}{\sum_{t=1}^{T} m_t},
+\end{equation}
+where $m_t \in \{0,1\}$ is the attention mask at token position $t$ and $T$ is the (dynamically, per-batch) padded sequence length. We verified this matters: naive unweighted pooling includes padding positions in the mean and is non-deterministic across batches, since $T$ varies with the other examples in a batch.
+
+\subsection{Drift metrics}
+\label{sec:drift-metrics}
+For each layer $\ell$, let $X_\ell = \{x_1,\ldots,x_n\}$ and $Y_\ell = \{y_1,\ldots,y_m\}$ denote the pooled source and target representations at that layer.
+
+\textit{1) Maximum Mean Discrepancy:} We use the biased empirical estimator of squared MMD under a Gaussian RBF kernel $k(a,b) = \exp(-\|a-b\|_2^2 / 2\sigma^2)$:
+\begin{equation}
+\begin{split}
+\widehat{\mathrm{MMD}}^2(X_\ell,Y_\ell) = {} & \frac{1}{n^2}\sum_{i,j=1}^{n} k(x_i,x_j) + \frac{1}{m^2}\sum_{i,j=1}^{m} k(y_i,y_j) \\
+& {}- \frac{2}{nm}\sum_{i=1}^{n}\sum_{j=1}^{m} k(x_i,y_j),
+\end{split}
+\end{equation}
+with kernel bandwidth $\sigma^2$ set per-layer by the median heuristic over pairwise squared distances in the pooled set $Z_\ell = X_\ell \cup Y_\ell$ (excluding self-distances).
+
+\textit{2) Sinkhorn Distance:} We L2-normalize each pooled vector, $\tilde x_i = x_i / \|x_i\|_2$, and define the cost matrix $C_{ij} = \|\tilde x_i - \tilde y_j\|_2$. With uniform marginals $a = \tfrac{1}{n}\mathbf{1}_n$, $b = \tfrac{1}{m}\mathbf{1}_m$, and $U(a,b) = \{P \in \mathbb{R}_{\geq 0}^{n \times m} : P\mathbf{1}_m = a,\ P^\top \mathbf{1}_n = b\}$, we solve for the entropic-regularized optimal transport plan
+\begin{equation}
+P^\star = \arg\min_{P \in U(a,b)} \ \langle P, C \rangle + \lambda\sum_{i,j} P_{ij}\log P_{ij},
+\end{equation}
+with regularization strength $\lambda = 1.0$, via the Sinkhorn--Knopp matrix-scaling iteration $P^{(k)} = \mathrm{diag}(u^{(k)})\, K \,\mathrm{diag}(v^{(k)})$, $K_{ij} = \exp(-C_{ij}/\lambda)$, with $u^{(k)}, v^{(k)}$ updated by alternating projection onto the marginal constraints until convergence. We then report only the transport-cost term at this plan, $W_\lambda(X_\ell,Y_\ell) = \langle P^\star, C \rangle$, not the full regularized objective above: the entropy term that shaped $P^\star$ is not added back in. This is the conventional, if loosely named, ``Sinkhorn distance,'' distinct from the debiased Sinkhorn \emph{divergence} (which we do not compute); our values are the cost of an entropically-regularized plan, carrying its bias uncorrected, not an entropy-corrected distance in its own right.
+
+Both metrics are computed and reported separately for every layer, target, and sample size; \emph{we never average or combine them}, since they capture different aspects of a distributional difference (MMD, mean discrepancy in a kernel-induced feature space; Sinkhorn, the full transport cost, including higher-order shape differences), and combining them would obscure a difference between them we show (Sec.~\ref{sec:results}) is itself informative. We also note a deliberate asymmetry: Sinkhorn uses L2-normalized representations while MMD uses raw representations with a median-heuristic bandwidth, standard convention for each metric individually, but one that raises a fair question about whether the instability reported in Sec.~\ref{sec:results-c} is partly a normalization artifact; we test this directly there by recomputing MMD on Sinkhorn's normalized representations.
+
+\subsection{Rank allocation algorithm}
+\label{sec:allocation}
+Given a drift profile $D_1,\ldots,D_{12}$ over the 12 encoder layers (embedding layer excluded, since no LoRA module exists there), we compute normalized weights $w_\ell = D_\ell / \sum_j D_j$ and raw ranks $\mathrm{raw}_\ell = R_{\mathrm{total}} \cdot w_\ell$, where $R_{\mathrm{total}}=96$ (matching a uniform baseline of rank 8 across 12 layers). Raw ranks are converted to integers via largest-remainder (Hamilton) apportionment: each layer takes $\lfloor \mathrm{raw}_\ell \rfloor$, and the $k = R_{\mathrm{total}} - \sum_\ell \lfloor \mathrm{raw}_\ell \rfloor$ layers with the largest fractional remainder (ties broken by layer index) each receive one more unit, so $\sum_\ell r_\ell = R_{\mathrm{total}}$ exactly. Ranks are then clamped to $[r_{\min}, r_{\max}] = [1, 16]$; any shortfall or surplus is redistributed one unit at a time to the eligible layer whose raw rank is furthest above (shortfall) or below (surplus) its allocated rank, ties broken by layer index, restoring the exact total.
+
+\textit{Parameter budget vs.\ effective scaling.} The total trainable-parameter budget is matched exactly across methods (887{,}811 parameters; verified in Sec.~\ref{sec:budget-verification}), and LoRA $\alpha=16$ is held constant across every layer and method, so the nominal rank budget is the only variable deliberately manipulated between methods. This is not the same as holding the \emph{comparison} free of confounds, however: LoRA's effective update scale is $\alpha/r$, so a fixed $\alpha$ with layer-varying $r$ also varies each layer's effective update scale under every non-uniform allocation. Because each method's rank pattern differs, so does its scaling pattern: the confound is not one bias shared identically across methods but a distinct one per allocation. We disclose this as an unresolved limitation on the comparisons in Sec.~\ref{sec:results-e}, not one this study corrects for, and it is the reason we state that section's result narrowly (neither drift-guided strategy consistently outperformed uniform LoRA across the tested settings) rather than as a claim that rank placement itself has no effect.
+
+This procedure is applied identically, with only $D_\ell$ differing, for: \textbf{Drift-MMD} and \textbf{Drift-Sinkhorn} (the two drift profiles), \textbf{Random} (i.i.d.\ $\mathrm{Uniform}(0,1)$ weights per layer, normalized and apportioned identically, under a fixed allocation seed independent of the training seed), and \textbf{Inverse-drift} ($D'_\ell = 1/(D_\ell+\epsilon)$, $\epsilon=10^{-8}$), so any difference in downstream results is attributable to the allocation signal, not the rounding logic.
+
+\subsection{Parameter budget verification}
+\label{sec:budget-verification}
+We verify, rather than assume, that every method trains the same total parameters. The PEFT library's \texttt{get\_peft\_model} automatically wraps the classifier head in a trainable \texttt{modules\_to\_save} entry when \texttt{task\_type=SEQ\_CLS}, contributing 592{,}899 trainable parameters independent of the LoRA rank pattern, confirmed for both a uniform ($r{=}8$) and a non-uniform allocation, and re-confirmed on two PEFT versions (0.17.0, 0.20.0). Combined with the LoRA-only budget of $\sum_\ell 2 \times r_\ell \times 1536 = 294{,}912$ parameters (query and value projections, hidden size 768), every non-zero-shot method in this study trains exactly 887{,}811 parameters in total, verified programmatically and logged per run.
+
+This exact equality is not achievable for AdaLoRA \cite{zhang2023adalora}, which belongs to the in-training paradigm (Sec.~\ref{sec:related}), not this study's ante-hoc comparison; we record its budget accounting for the cross-paradigm comparison scoped to future work (Sec.~\ref{sec:conclusion}). Its $PEQ$ parameterization (a learned per-rank-unit singular value $E$) masks values to zero while pruning rather than shrinking tensors, confirmed in \texttt{peft}'s implementation, so its raw trainable-parameter count stays fixed at its initial rank ($\mathrm{init}_r=16$): 1{,}183{,}107 parameters, not comparable to 887{,}811. The closest match is the \emph{effective} budget its importance-based pruning converges to at $\mathrm{target}_r=8$: $24 \times 8 \times (2\times768+1) + 592{,}899 = 888{,}003$, a disclosed 0.02\% overhead over 887{,}811 from the $E$ vectors plain LoRA lacks.
+
+\section{Experimental Setup}
+
+All training uses the identical configuration as the uniform-LoRA baseline: learning rate $2\times10^{-4}$, 3 epochs, batch size 16, target modules \{query, value\}, LoRA dropout 0.1, bias disabled. Seed 42 alone is used for the illustrative single-run results here (Table~\ref{tab:allocation}, budget checks below); Sec.~\ref{sec:results-e} instead uses all three seeds (42, 123, 2024; Table~\ref{tab:peft}). Drift profiles were computed at $N \in \{250, 500, 750, 950\}$ to assess stability, and the rank-allocation mechanism (Sec.~\ref{sec:allocation}) was verified against the trained checkpoint before training: per-layer ranks as specified, only the intended 24 modules receiving LoRA parameters, and the parameter-budget accounting above.
+
+\section{Results}
+\label{sec:results}
+
+\subsection{Zero-shot degradation under distribution shift}
+Table~\ref{tab:zeroshot} confirms substantial degradation moving from the source domain to each target: accuracy falls from 87.6\% on MNLI to 60.9\% on WANLI and to 28.6--31.3\% on ANLI (chance is 33.3\% for 3-way NLI).
+
+\begin{table}[htbp]
+\caption{Zero-shot accuracy of the frozen source model}
+\label{tab:zeroshot}
+\centering
+\footnotesize
+\begin{tabular}{lcc}
+\toprule
+Dataset & Accuracy (\%) & Macro F1 (\%) \\
+\midrule
+MNLI (matched) & 87.65 & 87.61 \\
+MNLI (mismatched) & 87.59 & 87.54 \\
+WANLI & 60.88 & 59.66 \\
+ANLI R1 & 31.30 & 31.00 \\
+ANLI R2 & 30.10 & 29.78 \\
+ANLI R3 & 28.58 & 27.64 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Drift profile stability}
+\label{sec:results-b}
+Across $N=250$ to $N=950$, the layer-wise MMD profile varies by at most 13\% (relative) and Sinkhorn by at most 1.1\%, with the argmax and argmin layers unchanged across sample sizes (Fig.~\ref{fig:sinkhorn-layers} shows the Sinkhorn profile at $N{=}950$). This indicates both metrics' \emph{relative, layer-wise ordering} is stable at this sample-size range, though rank stability does not establish that either estimator's \emph{absolute magnitude} has converged: our biased, V-statistic MMD estimator (Sec.~\ref{sec:drift-metrics}) is consistent as $n\to\infty$, whereas the Sinkhorn cost carries an entropic bias set by $\lambda$ that sample size alone cannot remove.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\columnwidth]{figures/sinkhorn_layers.png}
+\caption{Layer-wise Sinkhorn drift profile ($N{=}950$) for all four targets. The non-monotonic shape (a dip around layers 2--3, then a rise to a maximum at layer 12) is shared across targets, consistent with the sample-size-stability result above; the four lines track closely despite the targets' very different zero-shot accuracies (Table~\ref{tab:zeroshot}).}
+\label{fig:sinkhorn-layers}
+\end{figure}
+
+\subsection{MMD and Sinkhorn are preprocessing-sensitive, not reliably correlated}
+\label{sec:results-c}
+Table~\ref{tab:correlation} reports the Spearman correlation between the two metrics' layer-wise profiles for each target: before correcting the attention-mask pooling bug described in Sec.~\ref{sec:methodology-reps} (pre-fix), after correcting it (post-fix, raw MMD), and after additionally recomputing MMD on the same L2-normalized representations Sinkhorn uses (Sec.~\ref{sec:drift-metrics}), to test whether this instability survives matched normalization as well as pooling correction.
+
+\begin{table}[htbp]
+\caption{MMD--Sinkhorn Spearman correlation (layer-wise, $N{=}950$): pre-fix, post-fix (raw MMD), and post-fix with MMD on L2-normalized representations}
+\label{tab:correlation}
+\centering
+\footnotesize
+\begin{tabular}{lccc}
+\toprule
+Target & Pre-fix & Post-fix (raw) & Post-fix (norm.) \\
+\midrule
+WANLI & $-0.32$ (n.s.) & $+0.08$ (n.s.) & $+0.25$ (n.s.) \\
+ANLI R1 & $-0.66$ ($p{<}0.05$) & $-0.63$ ($p{<}0.05$) & $-0.34$ (n.s., $p{=}0.26$) \\
+ANLI R2 & $-0.65$ ($p{<}0.05$) & $-0.40$ (n.s., $p{=}0.17$) & $-0.18$ (n.s., $p{=}0.57$) \\
+ANLI R3 & $-0.41$ (n.s.) & $+0.54$ (n.s., $p{=}0.055$) & $+0.55$ (n.s., $p{=}0.052$) \\
+\bottomrule
+\multicolumn{4}{@{}l}{\footnotesize n.s. = not significant ($p \geq 0.05$).} \\
+\end{tabular}
+\end{table}
+
+Only ANLI R1's significant anti-correlation survives the pooling correction unchanged; ANLI R2 loses significance, and ANLI R3 flips sign entirely, moving from a non-significant negative correlation to a borderline-significant positive one. We interpret this as evidence that whichever drift metric is chosen is not an interchangeable implementation detail: this preprocessing sensitivity is not uniform across domains, and even the correlation's \emph{direction} can flip with a representation-extraction detail (pooling) that might otherwise be treated as a minor implementation choice.
+
+\textit{Normalization ablation.} MMD and Sinkhorn are, by convention, computed under different normalization (Sec.~\ref{sec:drift-metrics}); the post-fix (norm.) column of Table~\ref{tab:correlation} tests whether that instability survives once this asymmetry is removed, and the result is mixed. ANLI R1's correlation, the single significant finding that survived the pooling-bug fix, does \emph{not} survive normalization-matching: it weakens from $\rho=-0.63$ ($p<0.05$) to $\rho=-0.34$ ($p=0.26$). ANLI R2 weakens similarly ($-0.40 \to -0.18$, already non-significant either way), ANLI R3's positive correlation is essentially unchanged ($+0.54 \to +0.55$), and WANLI's remains non-significant throughout. Under matched normalization, no target shows a significant MMD-Sinkhorn correlation at $p<0.05$; the one significant result in this paper was itself sensitive to a second methodological choice beyond pooling, pointing to preprocessing sensitivity rather than a demonstrated disagreement, and reinforcing our view that so sensitive a signal should not be trusted as an adaptation-planning prior without the controlled validation in Sec.~\ref{sec:discussion}.
+
+This difference is not just a statistical abstraction: it produces concretely different rank allocations for the same target, regardless of whether their correlation reaches significance. Table~\ref{tab:allocation} shows the actual per-layer allocation computed for ANLI R1 under each metric. Drift-MMD stays close to the uniform baseline (ranks 6--9 at every layer), whereas Drift-Sinkhorn is sharply non-uniform, falling to 5 at layers 2--5 and rising to the maximum allowed rank of 16 at layer 12. Both allocations satisfy $\sum_\ell r_\ell = 96$ exactly (Sec.~\ref{sec:allocation}), so this is a genuine, descriptive difference about \emph{where} to spend an identical budget, not an artifact of different total capacity.
+
+\begin{table}[htbp]
+\caption{Per-layer LoRA rank allocation for ANLI R1 ($R_{\mathrm{total}}{=}96$ throughout)}
+\label{tab:allocation}
+\centering
+\footnotesize
+\begin{tabular}{cccc}
+\toprule
+Layer & Uniform & Drift-MMD & Drift-Sinkhorn \\
+\midrule
+1  & 8 & 8 & 8 \\
+2  & 8 & 9 & 5 \\
+3  & 8 & 8 & 5 \\
+4  & 8 & 8 & 5 \\
+5  & 8 & 8 & 5 \\
+6  & 8 & 9 & 6 \\
+7  & 8 & 9 & 6 \\
+8  & 8 & 8 & 8 \\
+9  & 8 & 8 & 10 \\
+10 & 8 & 8 & 10 \\
+11 & 8 & 7 & 12 \\
+12 & 8 & 6 & 16 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Drift magnitude dissociates from zero-shot difficulty}
+\label{sec:results-d}
+We use zero-shot accuracy as our operational measure of difficulty throughout this subsection; it indexes how hard a target is for the \emph{frozen, untrained} model, not how much a target benefits from fine-tuning, a distinct quantity this study does not separately measure. Table~\ref{tab:driftvsdiff} reports mean drift (layers 1--12) for each target alongside its zero-shot accuracy. ANLI R3 is the hardest target by a clear margin (28.6\% accuracy, the lowest of all four) yet shows the \emph{lowest} Sinkhorn drift of all four targets, lower than WANLI, the easiest target by a wide margin. Fig.~\ref{fig:driftvsdiff} plots the same relationship: under either metric, drift magnitude and zero-shot difficulty are not monotonically related across the four targets, with ANLI R3 the clearest outlier in both panels.
+
+\begin{table}[htbp]
+\caption{Mean layer-wise drift vs. zero-shot accuracy ($N{=}950$)}
+\label{tab:driftvsdiff}
+\centering
+\footnotesize
+\begin{tabular}{lccc}
+\toprule
+Target & Mean MMD & Mean Sinkhorn & Accuracy (\%) \\
+\midrule
+WANLI & 0.0281 & 0.4936 & 60.88 \\
+ANLI R1 & 0.2095 & 0.5075 & 31.30 \\
+ANLI R2 & 0.2067 & 0.5064 & 30.10 \\
+ANLI R3 & 0.0975 & \textbf{0.4834} & \textbf{28.58} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\columnwidth]{figures/drift_vs_difficulty.png}
+\caption{Mean layer-wise drift (MMD, left; Sinkhorn, right) vs. zero-shot accuracy, all four targets; ANLI R3 is hardest yet shows the lowest Sinkhorn drift and lower MMD than ANLI R1/R2 (though WANLI's MMD is lowest overall), contrary to a drift-tracks-difficulty prediction.}
+\label{fig:driftvsdiff}
+\end{figure}
+
+A plausible, though unverified, explanation is benchmark construction rather than metric failure: ANLI's difficulty is adversarially engineered, with annotators tasked with fooling a live model \cite{nie2020anli}, which may produce examples that are representationally unremarkable to a frozen model yet still defeat its reasoning; WANLI, by contrast, is built via dataset-cartography-guided generation matching challenging \emph{patterns} \cite{liu2022wanli}, which may produce a larger surface shift without a matching rise in reasoning difficulty. This suggests drift and zero-shot difficulty are related but distinct constructs, and that adversarially-constructed benchmarks are a meaningful stress test, not a case to exclude.
+
+\subsection{Parameter budget verification}
+Verification against the trained checkpoint confirmed that per-layer ranks are applied exactly as specified (24 of 24 modules matched), that only the intended query/value modules receive LoRA parameters (24 found, as expected), and that the LoRA-only count for a representative non-uniform allocation matches the allocator's prediction of 294{,}912 exactly, once the classifier head's 592{,}899 parameters are added separately (Sec.~\ref{sec:allocation}). This was reproduced on two PEFT versions (0.17.0, 0.20.0), confirming the 887{,}811-parameter budget claim is not an artifact of one library version.
+
+\subsection{Multi-seed comparative evaluation on real LoRA training}
+\label{sec:results-e}
+Table~\ref{tab:peft} reports a 3-seed (42, 123, 2024) application of each method to real LoRA training on WANLI, ANLI R1, and ANLI R2, the three targets with a complete 6-method matrix at writing time; ANLI R3 remains single-seed (Sec.~\ref{sec:conclusion}). One configuration, Drift-MMD on ANLI R1 at seed 42, was run on two different computing environments (local Mac, Google Colab; an unplanned cross-environment check, not a repeat on identical hardware) and differed by 0.5 points (44.3\% vs.\ 43.8\%), comparable to several method-to-method differences in the table; we average the two runs into one seed-42 value, so the three-seed statistics below reflect three seeds per method, not four raw runs, and flag the swing as a reminder that the hardware/software stack, not just the seed, can introduce noise at this scale. Across all three targets, neither drift-guided strategy (Drift-MMD or Drift-Sinkhorn) consistently outperformed uniform LoRA across the tested settings, nor did either reliably beat its own inverse-drift control; this is stated narrowly because the comparison carries the $\alpha/r$ scaling confound disclosed in Sec.~\ref{sec:allocation}, and because the reported mean $\pm$ standard-deviation ranges in Table~\ref{tab:peft} are descriptive summaries of 3 seeds, not inferential confidence intervals: three seeds give more statistical power than the single-seed check this table replaces, but not enough to rule out a small real effect, and not enough to support a formal significance claim either way. Fig.~\ref{fig:peft-comparison} shows this graphically: Drift-MMD and Drift-Sinkhorn's $\pm$1-std range always overlaps the uniform baseline; the only non-overlapping ranges belong to the inverse-drift controls (Inverse-Sinkhorn above uniform on WANLI, Inverse-MMD/Sinkhorn below it on ANLI R2), with the direction inconsistent across targets rather than the uniform-vs-drift-guided separation a reliable signal would predict.
+
+\begin{table}[htbp]
+\caption{3-seed (42, 123, 2024) LoRA comparison on WANLI, ANLI R1, and ANLI R2; mean $\pm$ std (descriptive, not inferential) across seeds, 887{,}811 trainable parameters per method. ANLI R3 and AdaLoRA remain outstanding (Sec.~\ref{sec:conclusion}).}
+\label{tab:peft}
+\centering
+\footnotesize
+\begin{tabular}{llcc}
+\toprule
+Target & Method & Accuracy (\%) & Macro F1 (\%) \\
+\midrule
+\multirow{6}{*}{WANLI}
+ & Uniform (baseline) & 73.12 $\pm$ 0.15 & 71.09 $\pm$ 0.20 \\
+ & Drift-MMD & 73.14 $\pm$ 0.14 & 71.09 $\pm$ 0.23 \\
+ & Drift-Sinkhorn & 73.16 $\pm$ 0.18 & 71.14 $\pm$ 0.24 \\
+ & Random & 73.21 $\pm$ 0.20 & 71.17 $\pm$ 0.33 \\
+ & Inverse-MMD & 73.15 $\pm$ 0.24 & 71.05 $\pm$ 0.14 \\
+ & Inverse-Sinkhorn & 73.41 $\pm$ 0.10 & 71.32 $\pm$ 0.10 \\
+\midrule
+\multirow{6}{*}{ANLI R1}
+ & Uniform (baseline) & 44.20 $\pm$ 0.92 & 43.76 $\pm$ 0.99 \\
+ & Drift-MMD & 43.92 $\pm$ 0.37 & 43.52 $\pm$ 0.38 \\
+ & Drift-Sinkhorn & 44.27 $\pm$ 0.23 & 43.88 $\pm$ 0.22 \\
+ & Random & 43.93 $\pm$ 0.25 & 43.59 $\pm$ 0.24 \\
+ & Inverse-MMD & 44.03 $\pm$ 0.25 & 43.65 $\pm$ 0.16 \\
+ & Inverse-Sinkhorn & 44.17 $\pm$ 0.21 & 43.80 $\pm$ 0.25 \\
+\midrule
+\multirow{6}{*}{ANLI R2}
+ & Uniform (baseline) & 40.90 $\pm$ 0.00 & 39.82 $\pm$ 0.06 \\
+ & Drift-MMD & 40.97 $\pm$ 0.57 & 39.92 $\pm$ 0.47 \\
+ & Drift-Sinkhorn & 40.77 $\pm$ 0.50 & 39.52 $\pm$ 0.65 \\
+ & Random & 40.70 $\pm$ 0.92 & 39.63 $\pm$ 0.81 \\
+ & Inverse-MMD & 40.53 $\pm$ 0.35 & 39.51 $\pm$ 0.43 \\
+ & Inverse-Sinkhorn & 40.60 $\pm$ 0.26 & 39.51 $\pm$ 0.21 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\columnwidth]{figures/peft_comparison.png}
+\caption{3-seed LoRA accuracy (mean $\pm$ std, descriptive) by allocation method, one panel per target; the dashed line marks the uniform baseline. Drift-MMD and Drift-Sinkhorn always overlap it; where a method's range does not, it is an inverse-drift control, and the direction differs by target (Sec.~\ref{sec:results-e}).}
+\label{fig:peft-comparison}
+\end{figure}
+
+\section{Discussion}
+\label{sec:discussion}
+
+Secs.~\ref{sec:results-c} and~\ref{sec:results-d} together treat ``measuring domain shift'' as a nontrivial methodological question, not a solved step: computing the MMD--Sinkhorn correlation for ANLI R2 before fixing the pooling bug would have found a significant anti-correlation ($\rho=-0.65$, $p<0.05$) that disappears after the fix ($\rho=-0.40$, $p=0.17$); significance here concerns the correlation between the two metrics, not either metric's own magnitude, and the change reflects a measurement artifact, not a real effect. One assuming drift tracks difficulty would separately be misled on ANLI R3, a result plausibly explained by its adversarial construction rather than metric fault, though unverified. Sec.~\ref{sec:results-e} reinforces this: naive ante-hoc drift priors do not reliably beat uniform allocation across the three targets, and neither metric can be assumed to track reasoning difficulty. This motivates validating drift metrics against a measured ground truth, such as MNLI's five annotated genres (fiction, government, slate, telephone, travel), against which MMD, Sinkhorn, CKA, and a classifier-based $\mathcal{H}$-divergence \cite{bendavid2010theory} could be checked on equal footing before trusting any for deployment on benchmarks like ANLI/WANLI, where the true shift magnitude is unknown; that validation is our next priority (Sec.~\ref{sec:conclusion}).
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+This paper's contribution is comparative, not a new state-of-the-art method: across six rank-allocation strategies for LoRA, two ante-hoc drift-guided methods are measured against uniform, random, and inverse-drift baselines under a verified, parameter-budget-matched pipeline, run entirely on free-tier compute (local workstation and Google Colaboratory). The central findings are about the measurement itself: MMD and Sinkhorn profiles are highly preprocessing-sensitive, with no significant correlation surviving correction though their rank allocations still differ descriptively, and drift magnitude does not reliably track zero-shot difficulty, particularly for adversarially-constructed benchmarks. A 3-seed comparison of all six strategies on real LoRA training across WANLI, ANLI R1, and ANLI R2 shows that neither drift-guided strategy consistently outperformed uniform LoRA across the tested settings, and neither reliably beat its own inverse-drift control either; this narrow framing reflects both the limited statistical power of 3 seeds and the $\alpha/r$ scaling confound disclosed in Sec.~\ref{sec:allocation}, and reinforces rather than independently supports the measurement-level finding. We do \emph{not} claim that drift-guided allocation helps or hurts fine-tuning, only that the underlying signal is unstable across metrics and preprocessing choices, does not track zero-shot difficulty, and has not been shown to beat uniform allocation under this protocol.
+
+For ANLI R3, only the uniform baseline has been run, at seed 42 (1 of the 18 method-by-seed combinations the other three targets have in full); the remaining five methods and two uniform seeds are outstanding. The same 3-seed, 6-method treatment would have needed more free-tier GPU time than this project's schedule allowed, so we disclose this single point rather than hold back the comparison the other three targets support. WANLI and ANLI are stylistic, adversarially-constructed shifts within one general NLI task, not across semantically distinct domains (e.g., legal, biomedical, financial), so we call this \emph{distribution shift} adaptation, not \emph{domain} adaptation in the cross-topic sense. We also reiterate, as disclosed in Sec.~\ref{sec:allocation}, that the ANLI drift-estimation split overlaps with its LoRA checkpoint-selection and evaluation split, an identified limitation specific to ANLI that a follow-up study should remove before drawing any stronger conclusion from those three targets.
+
+We argue that establishing \emph{which} drift metric, if any, can be trusted, ideally via the genre-level protocol in Sec.~\ref{sec:discussion}, should precede any claim that drift-guided allocation helps adaptation, including any comparison against the in-training paradigm (AdaLoRA and successors), scoped outside this paper's own comparison: we have worked out the parameter-budget accounting such a comparison needs (Sec.~\ref{sec:budget-verification}), but the full 4-target, 3-seed AdaLoRA comparison and a causal test of single-layer rank capacity remain future work.
+
+\section*{Conflict of Interest}
+[TO BE CONFIRMED BY AUTHOR: not stated here to avoid asserting a declaration the author has not reviewed.]
+
+\section*{AI-Use Disclosure}
+[TO BE CONFIRMED BY AUTHOR: the scope of AI assistance used in preparing this manuscript will be stated here once confirmed, rather than assumed.]
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}
