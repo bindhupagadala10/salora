@@ -7,6 +7,7 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.oxml.ns import qn
 from docx.oxml import OxmlElement
+from PIL import Image
 
 BASE = "/Users/bindhupagadala/personal/hons_journal"
 EQS = "/private/tmp/claude-501/s/907072413536/scratchpad/docx_build/eqs"
@@ -120,13 +121,23 @@ def heading_star(text):
     return p
 
 
-def add_equation_image(path, caption):
+def add_equation_image(path, caption, height_in=0.45, max_width_in=6.0):
+    """Size by HEIGHT, not width: these equation PNGs have very different
+    aspect ratios (a tall stacked fraction vs. a wide single-line formula),
+    so a fixed width made short/wide equations tiny and tall/narrow ones
+    (like Eq. 1's stacked sums) blow up to several inches tall. Sizing by
+    a fixed height keeps the glyphs a consistent, display-equation-sized
+    scale regardless of each image's own aspect ratio."""
+    with Image.open(path) as im:
+        w_px, h_px = im.size
+    aspect = w_px / h_px
+    width_in = min(height_in * aspect, max_width_in)
     p = doc.add_paragraph()
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     p.paragraph_format.space_before = Pt(6)
     p.paragraph_format.space_after = Pt(2)
     run = p.add_run()
-    run.add_picture(path, width=Inches(5.2))
+    run.add_picture(path, width=Inches(width_in), height=Inches(height_in))
     cap = doc.add_paragraph()
     cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
     cap.paragraph_format.space_after = Pt(10)
@@ -408,7 +419,7 @@ body_para(
     "every layer ℓ ∈ {0, …, 12} (embedding layer plus 12 encoder layers) of the frozen source model, using "
     "attention-mask-weighted mean pooling:"
 )
-add_equation_image(f"{EQS}/eq1.png", "1")
+add_equation_image(f"{EQS}/eq1.png", "1", height_in=0.9)
 body_para(
     "where mₜ ∈ {0,1} is the attention mask at token position t and T is the (dynamically, per-batch) padded "
     "sequence length. We verified this matters: naive unweighted pooling includes padding positions in the mean "
@@ -424,7 +435,7 @@ body_para(
     "*1) Maximum Mean Discrepancy:* We use the biased empirical estimator of squared MMD under a Gaussian RBF "
     "kernel k(a,b) = exp(−‖a−b‖²₂ / 2σ²):"
 )
-add_equation_image(f"{EQS}/eq2.png", "2")
+add_equation_image(f"{EQS}/eq2.png", "2", height_in=0.42)
 body_para(
     "with kernel bandwidth σ² set per-layer by the median heuristic over pairwise squared distances in the pooled "
     "set Zℓ = Xℓ ∪ Yℓ (excluding self-distances)."
@@ -434,7 +445,7 @@ body_para(
     "Cᵢⱼ = ‖x̃ᵢ − ỹⱼ‖2. With uniform marginals a = (1/n)𝟙ₙ, b = (1/m)𝟙ₘ, and U(a,b) = {P ∈ ℝⁿˣᵐ≥₀ : P𝟙ₘ = a, "
     "Pᵀ𝟙ₙ = b}, we solve for the entropic-regularized optimal transport plan:"
 )
-add_equation_image(f"{EQS}/eq3.png", "3")
+add_equation_image(f"{EQS}/eq3.png", "3", height_in=0.5)
 body_para(
     "with regularization strength λ = 1.0, via the Sinkhorn–Knopp matrix-scaling iteration P⁽ᵏ⁾ = "
     "diag(u⁽ᵏ⁾) K diag(v⁽ᵏ⁾), Kᵢⱼ = exp(−Cᵢⱼ/λ), with u⁽ᵏ⁾, v⁽ᵏ⁾ updated by alternating projection onto the "
