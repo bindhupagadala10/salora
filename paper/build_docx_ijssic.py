@@ -796,6 +796,12 @@ body_para(
 )
 
 # ============================================================
+# Conflict of Interest
+# ============================================================
+heading_star("Conflict of Interest")
+body_para("The authors declare no conflicts of interest.")
+
+# ============================================================
 # Declaration of AI Use in Manuscript Preparation
 # ============================================================
 heading_star("Declaration of AI Use in Manuscript Preparation")
