@@ -44,6 +44,20 @@
 %     partially) now carry the arXiv ID directly in the `journal` field as
 %     "arXiv preprint arXiv:XXXXX.XXXXX", the standard IEEE preprint-citation
 %     format, instead of eprint/url fields.
+%
+% 2026-12-31 audit (reviewer-requested reference validation):
+%   - shen2017wasserstein: added confirmed DOI (10.1609/aaai.v32i1.11784).
+%     The AAAI-hosted PDF shows a page header of 4058 but the full start-end
+%     page range could not be independently confirmed via search, so it is
+%     left out rather than guessed.
+%   - zhang2025srlora: added confirmed ICCV 2025 page range (3337-3345, per
+%     the CVF open-access listing).
+%   - gu2025lalora: added DOI (10.1016/j.neunet.2025.108095), already used
+%     to confirm the volume/pages/year in the 2026-12-01 audit above.
+%   - Added you2021logme and bao2019hscore: these replace the previously
+%     uncited "e.g., LogME, H-score" mention in Related Work with verified,
+%     real citations (ICML 2021 PMLR 139:12133-12143; ICIP 2019, DOI
+%     10.1109/ICIP.2019.8803726).
 
 @inproceedings{kornblith2019cka,
   title     = {Similarity of Neural Network Representations Revisited},
@@ -95,7 +109,8 @@
   journal = {Neural Networks},
   volume  = {194},
   pages   = {108095},
-  year    = {2026}
+  year    = {2026},
+  doi     = {10.1016/j.neunet.2025.108095}
 }
 
 % 2026-12-01 audit: co-author names confirmed directly against the
@@ -126,7 +141,8 @@
   title     = {Beyond Low-Rank Tuning: Model Prior-Guided Rank Allocation for Effective Transfer in Low-Data and Large-Gap Regimes},
   author    = {Zhang, Chuyan and Wang, Kefan and Gu, Yun},
   booktitle = {Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV)},
-  year      = {2025}
+  year      = {2025},
+  pages     = {3337--3345}
 }
 
 @inproceedings{shen2017wasserstein,
@@ -134,7 +150,8 @@
   author    = {Shen, Jian and Qu, Yanru and Zhang, Weinan and Yu, Yong},
   booktitle = {Proceedings of the AAAI Conference on Artificial Intelligence},
   volume    = {32},
-  year      = {2018}
+  year      = {2018},
+  doi       = {10.1609/aaai.v32i1.11784}
 }
 
 @article{su2019wasserstein,
@@ -176,4 +193,24 @@
   author  = {Wang, Wei and Li, Haojie and Ding, Zhengming and Wang, Zhihui},
   journal = {arXiv preprint arXiv:2007.00689},
   year    = {2020}
+}
+
+% 2026-12-31 audit: added to replace the previously-uncited "e.g., LogME,
+% H-score" mention in Related Work with real citations, verified via live
+% web search.
+@inproceedings{you2021logme,
+  title     = {LogME: Practical Assessment of Pre-trained Models for Transfer Learning},
+  author    = {You, Kaichao and Liu, Yong and Wang, Jianmin and Long, Mingsheng},
+  booktitle = {Proceedings of the 38th International Conference on Machine Learning (ICML)},
+  year      = {2021},
+  volume    = {139},
+  pages     = {12133--12143}
+}
+
+@inproceedings{bao2019hscore,
+  title     = {An Information-Theoretic Approach to Transferability in Task Transfer Learning},
+  author    = {Bao, Yajie and Li, Yang and Huang, Shao-Lun and Zhang, Lin and Zheng, Lizhong and Zamir, Amir and Guibas, Leonidas},
+  booktitle = {Proceedings of the IEEE International Conference on Image Processing (ICIP)},
+  year      = {2019},
+  doi       = {10.1109/ICIP.2019.8803726}
 }
